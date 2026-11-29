@@ -39,7 +39,7 @@ wasm-pack test --node -- --locked
 wasm-pack build --release --target web -- --locked && wasm-pack pack
 ```
 
-`release.yml` also runs `cargo test --release --locked` on Windows, Linux and macOS.
+`release.yml` also runs `cargo test --release --locked` on Windows and Linux.
 
 The Rust toolchain is pinned in `rust-toolchain.toml`; updating it is its own PR. Formatting follows
 `rustfmt.toml`.
