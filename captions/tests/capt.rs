@@ -426,3 +426,14 @@ fn a_mistyped_first_block_line_and_a_block_ending_before_it_starts_get_one_error
         ["line 3: the block ends before it starts"]
     );
 }
+
+#[test]
+fn the_example_of_the_spec_reads_and_writes_back() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/capt.md");
+    let spec = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+    let fence = "`".repeat(3) + "\n";
+    let example = spec.split(fence.as_str()).nth(1).unwrap();
+    let doc = Doc::parse(example).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(doc.write(), example);
+    assert_eq!(doc.blocks.len(), 3);
+}
