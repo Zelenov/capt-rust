@@ -6,11 +6,11 @@ each needs. The same Rust code as the `sonisub` command line, compiled to WebAss
 byte for byte what `sonisub render clip.capt -t <format>` writes. No network, no speech provider.
 
 An ES module with TypeScript types (`wasm-pack --target web`). Its version is the `captions` version
-it is built from. Each [sonisub release](https://github.com/Zelenov/sonisub/releases) carries it as
+it is built from. Each [capt-rust release](https://github.com/Zelenov/capt-rust/releases) carries it as
 `captions-wasm-<version>.tgz`:
 
 ```sh
-npm i https://github.com/Zelenov/sonisub/releases/download/v0.9.1/captions-wasm-0.3.1.tgz
+npm i https://github.com/Zelenov/capt-rust/releases/download/v0.3.1/captions-wasm-0.3.1.tgz
 ```
 
 ```js

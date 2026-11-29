@@ -1,0 +1,200 @@
+name: Release
+run-name: Release - ${{ github.ref_name }}
+
+# A change to version.md: a GitHub release vX.Y.Z (the captions version) with captions-wasm-X.Y.Z.tgz,
+# then, from main, the captions crate on crates.io. Any other branch gets a draft vX.Y.Z-<branch>.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+    paths: ["version.md"]
+
+jobs:
+  prepare:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.vars.outputs.tag }}
+      version: ${{ steps.vars.outputs.version }}
+      name: ${{ steps.vars.outputs.name }}
+      draft: ${{ steps.vars.outputs.draft }}
+      should_build: ${{ steps.vars.outputs.should_build }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute variables
+        id: vars
+        run: |
+          VERSION=$(sed -n '1s/^#[[:space:]]*//p' version.md | tr -d '[:space:]')
+          [ -z "$VERSION" ] && { echo "::error::version.md first line must be '# VERSION'"; exit 1; }
+          if [ "$VERSION" = NEXT ]; then
+            echo "version.md starts with '# NEXT': no release."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          v() { sed -n 's/^version[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' "$1" | head -1; }
+          CAPTIONS=$(v captions/Cargo.toml)
+          WASM=$(v captions-wasm/Cargo.toml)
+          [ "$VERSION" = "$CAPTIONS" ] || { echo "::error::version.md says $VERSION, captions/Cargo.toml says $CAPTIONS"; exit 1; }
+          [ "$WASM" = "$CAPTIONS" ] || { echo "::error::captions-wasm/Cargo.toml says $WASM, captions/Cargo.toml says $CAPTIONS"; exit 1; }
+          # A version already on crates.io must be exactly this code: a change to captions/src needs a new version.
+          mkdir -p "$RUNNER_TEMP/published"
+          if curl -sSfL -A "capt-rust-release (github.com/Zelenov/capt-rust)" -o "$RUNNER_TEMP/captions.crate" \
+            "https://static.crates.io/crates/captions/captions-$CAPTIONS.crate"; then
+            tar -xzf "$RUNNER_TEMP/captions.crate" -C "$RUNNER_TEMP/published"
+            if ! diff -r "$RUNNER_TEMP/published/captions-$CAPTIONS/src" captions/src; then
+              echo "::error::captions/src differs from captions $CAPTIONS on crates.io: bump version in captions/Cargo.toml"
+              exit 1
+            fi
+          fi
+          BRANCH="${{ github.ref_name }}"
+          SAFE=$(echo "$BRANCH" | sed 's/\//-/g;s/[^a-zA-Z0-9._-]/-/g;s/-*$//')
+          [ -z "$SAFE" ] && SAFE=branch
+          if [ "$BRANCH" = main ]; then
+            TAG="v$VERSION"; NAME="captions v$VERSION"; DRAFT=false
+          else
+            TAG="v$VERSION-$SAFE"; NAME="captions v$VERSION - $SAFE"; DRAFT=true
+          fi
+          if gh release view "$TAG" --repo ${{ github.repository }} >/dev/null 2>&1; then EXISTS=true; else EXISTS=false; fi
+          if [ "$DRAFT" = true ] || [ "$EXISTS" = false ]; then SHOULD_BUILD=true; else SHOULD_BUILD=false; fi
+          {
+            echo "tag=$TAG"
+            echo "version=$VERSION"
+            echo "name=$NAME"
+            echo "draft=$DRAFT"
+            echo "should_build=$SHOULD_BUILD"
+          } >> "$GITHUB_OUTPUT"
+          awk '/^# / { if (found) exit; found=1 } found' version.md > release-notes.md
+          [ -s release-notes.md ] || echo "See version.md" > release-notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - uses: actions/upload-artifact@v4
+        if: steps.vars.outputs.should_build == 'true'
+        with:
+          name: release-notes
+          path: release-notes.md
+
+  test:
+    needs: prepare
+    if: needs.prepare.outputs.should_build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-22.04, macos-14]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test
+        shell: bash
+        run: cargo test --release --locked
+
+  # captions-wasm-<version>.tgz: the browser package (an ES module with TypeScript types),
+  # installed with `npm i <release URL of the .tgz>`.
+  wasm:
+    needs: prepare
+    if: needs.prepare.outputs.should_build == 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: captions-wasm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # The toolchain rust-toolchain.toml pins, with the WebAssembly target.
+      - name: WebAssembly target
+        run: rustup target add wasm32-unknown-unknown
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack@0.15.0
+      - name: Test
+        run: wasm-pack test --node -- --locked
+      - name: Package
+        run: |
+          wasm-pack build --release --target web -- --locked
+          wasm-pack pack
+          ls -la pkg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: captions-wasm
+          path: captions-wasm/pkg/*.tgz
+
+  release:
+    needs: [prepare, test, wasm]
+    if: needs.prepare.outputs.should_build == 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Remove existing draft and tag
+        if: needs.prepare.outputs.draft == 'true'
+        uses: ClementTsang/delete-tag-and-release@v0.3.1
+        continue-on-error: true
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          delete_release: true
+          repo: ${{ github.repository }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ needs.prepare.outputs.name }}
+          body_path: artifacts/release-notes.md
+          draft: ${{ needs.prepare.outputs.draft }}
+          files: artifacts/*.tgz
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  # The captions crate on crates.io from main, once per version; a version already there is skipped,
+  # so re-running is safe. Runs after the tests passed, or when the GitHub release already existed
+  # (a manual run to publish an earlier version).
+  publish:
+    needs: [prepare, test, wasm]
+    if: >-
+      always() && github.ref == 'refs/heads/main' && needs.prepare.result == 'success' &&
+      needs.prepare.outputs.version != '' &&
+      (needs.test.result == 'success' || needs.test.result == 'skipped') &&
+      (needs.wasm.result == 'success' || needs.wasm.result == 'skipped')
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Already on crates.io?
+        id: check
+        run: |
+          VERSION="${{ needs.prepare.outputs.version }}"
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' -A "capt-rust-release (github.com/Zelenov/capt-rust)" \
+            "https://crates.io/api/v1/crates/captions/$VERSION")
+          if [ "$CODE" = 200 ]; then
+            echo "captions $VERSION is already on crates.io"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.check.outputs.publish == 'true'
+
+      - name: Publish captions
+        if: steps.check.outputs.publish == 'true'
+        run: cargo publish --locked -p captions
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}

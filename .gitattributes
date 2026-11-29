@@ -1,0 +1,2 @@
+tests/fixtures/** -text
+captions-wasm/tests/expected/** -text

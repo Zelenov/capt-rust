@@ -1,5 +1,5 @@
 //! The formats on hand-made words: one test per rule. Golden output for real transcripts is in
-//! sonisub's tests (tests/formats.rs), next to the fixtures.
+//! sonisub's tests (tests/formats.rs, github.com/Zelenov/sonisub), next to the Soniox fixtures.
 
 use std::collections::BTreeMap;
 

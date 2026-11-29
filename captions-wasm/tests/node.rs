@@ -1,6 +1,7 @@
-//! `wasm-pack test --node`: `render` gives byte for byte what `sonisub render` writes for every
-//! case of `tests/cases` (checked against the command line by sonisub's `tests/wasm_render.rs`),
-//! and `parse`, `formats` and `layout` give what a preview needs; `mergeSpeakers` makes speakers one.
+//! `wasm-pack test --node`: `render` gives byte for byte the files of `tests/expected` for every
+//! case of `tests/cases` (what `sonisub render` writes: sonisub's `tests/wasm_render.rs` checks its
+//! copy of them), and `parse`, `formats` and `layout` give what a preview needs; `mergeSpeakers`
+//! makes speakers one. `BLESS=1 wasm-pack test --node` rewrites `tests/expected`; read the diff first.
 
 mod cases;
 
@@ -14,6 +15,15 @@ use wasm_bindgen_test::wasm_bindgen_test;
 extern "C" {
     #[wasm_bindgen(js_name = readFileSync)]
     fn read_file(path: &str, encoding: &str) -> String;
+    #[wasm_bindgen(js_name = writeFileSync)]
+    fn write_file(path: &str, text: &str);
+}
+
+/// `BLESS` is set in the environment Node runs in.
+fn bless() -> bool {
+    let process = Reflect::get(&js_sys::global(), &"process".into()).unwrap();
+    let env = Reflect::get(&process, &"env".into()).unwrap();
+    !Reflect::get(&env, &"BLESS".into()).unwrap().is_undefined()
 }
 
 fn repo(path: &str) -> String {
@@ -39,8 +49,12 @@ fn render_gives_what_the_command_line_writes() {
         let options = JSON::parse(c.options).unwrap();
         let out = render(&capt, c.format, Some(options)).unwrap_or_else(|e| panic!("{} {}: {e:?}", c.name, c.format));
         let text = get(&out, "text").as_string().unwrap();
-        let expected = read_file(&repo(&format!("captions-wasm/tests/expected/{}.{}", c.name, c.ext)), "utf8");
-        assert!(text == expected, "{} {}: render differs from the command line", c.name, c.format);
+        let path = repo(&format!("captions-wasm/tests/expected/{}.{}", c.name, c.ext));
+        if bless() {
+            write_file(&path, &text);
+        }
+        let expected = read_file(&path, "utf8");
+        assert!(text == expected, "{} {}: render differs from tests/expected", c.name, c.format);
         let name = get(&out, "fileName").as_string().unwrap();
         assert!(name.ends_with(&format!(".{}", c.ext)), "{name}");
     }

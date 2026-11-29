@@ -1,0 +1,4 @@
+# The `captions` crate. `captions-wasm/` is its own workspace (a size profile of its own).
+[workspace]
+members = ["captions"]
+resolver = "3"
