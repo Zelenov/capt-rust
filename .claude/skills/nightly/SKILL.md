@@ -293,8 +293,8 @@ Merge (squash, with `expectedHeadSha` = the checked head) only when all hold:
 - every CI check is green on the head commit;
 - no merge conflict.
 
-The `version.md` change on `main` triggers `.github/workflows/release.yml`: tests on Windows,
-Linux and macOS, the wasm package, the GitHub release, then `cargo publish` of `captions` to
+The `version.md` change on `main` triggers `.github/workflows/release.yml`: tests on Windows
+and Linux, the wasm package, the GitHub release, then `cargo publish` of `captions` to
 crates.io (irreversible).
 Keep the heartbeat comment updated (on the just-closed issue: the lock check also counts
 heartbeats on issues closed less than 90 minutes ago) and watch the run to completion. Then move

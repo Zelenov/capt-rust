@@ -79,10 +79,12 @@ jobs:
   test:
     needs: prepare
     if: needs.prepare.outputs.should_build == 'true'
+    # No macOS: captions is plain Rust with no binary, and macOS jobs on this account are cancelled
+    # before they get a runner (sonisub#42).
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, ubuntu-22.04, macos-14]
+        os: [windows-2022, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
